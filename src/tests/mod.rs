@@ -1,3 +1,4 @@
+#![allow(clippy::module_inception)]
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -160,6 +161,33 @@ mod tests {
         }
     }
 
+    // fn setup_refund_with_discriminator(discriminator: u8) -> EscrowSetup {
+    //     let s = setup_make_with_discriminator(0, 100_000_000, 500_000_000, 1_000_000_000);
+    //
+    //     let refund_discrimantor = discriminator;
+    //
+    //     let refund_data = vec![refund_discrimantor];
+    //
+    //     let ix = Instruction {
+    //         program_id: program_id(),
+    //         accounts: vec![
+    //             AccountMeta::new(s.maker.pubkey(), true),
+    //             AccountMeta::new_readonly(s.mint_a, false),
+    //             AccountMeta::new_readonly(s.escrow, false),
+    //             AccountMeta::new_readonly(s.maker_ata_a, false),
+    //             AccountMeta::new_readonly(s.vault, false),
+    //             AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+    //         ],
+    //         data: refund_data,
+    //     };
+    //
+    //     let msg = Message::new(&[ix], Some(&s.maker.pubkey()));
+    //     let blockhash = s.svm.latest_blockhash();
+    //     let tx = Transaction::new(&[&s.maker], msg, blockhash);
+    //
+    //     s
+    // }
+
     fn read_token_balance(svm: &LiteSVM, ata: &Pubkey) -> u64 {
         let account = svm.get_account(ata).expect("token account not found");
         let bytes: [u8; 8] = account.data[64..72].try_into().unwrap();
@@ -181,5 +209,61 @@ mod tests {
         assert_eq!(maker_balance, 1_000_000_000 - s.amount_to_give);
 
         println!("test_make passed");
+    }
+
+    #[test]
+    fn test_make_and_refund() {
+        let mut s = setup_make(100_000_000, 500_000_000, 10_000_000_000);
+
+        let escrow_account = s.svm.get_account(&s.escrow).expect("escrow not found");
+        assert_eq!(escrow_account.owner, program_id());
+        assert_eq!(escrow_account.data.len(), 113);
+
+        let vault_balance = read_token_balance(&s.svm, &s.vault);
+        assert_eq!(vault_balance, s.amount_to_give);
+
+        let maker_balance = read_token_balance(&s.svm, &s.maker_ata_a);
+        assert_eq!(maker_balance, 10_000_000_000 - s.amount_to_give);
+
+        println!("make passed");
+
+        let refund_data = vec![2u8];
+
+        let ix = Instruction {
+            program_id: program_id(),
+            accounts: vec![
+                AccountMeta::new(s.maker.pubkey(), true),
+                AccountMeta::new_readonly(s.mint_a, false),
+                AccountMeta::new(s.escrow, false),
+                AccountMeta::new(s.maker_ata_a, false),
+                AccountMeta::new(s.vault, false),
+                AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            ],
+            data: refund_data,
+        };
+
+        let msg = Message::new(&[ix], Some(&s.maker.pubkey()));
+        let blockhash = s.svm.latest_blockhash();
+        let tx = Transaction::new(&[&s.maker], msg, blockhash);
+        let meta = s
+            .svm
+            .send_transaction(tx)
+            .expect("Refund instruction failed");
+        println!("Refund CU: {}", meta.compute_units_consumed);
+
+        let maker_balance_after_refund = read_token_balance(&s.svm, &s.maker_ata_a);
+        assert_eq!(maker_balance_after_refund, 10_000_000_000);
+
+        assert!(
+            s.svm.get_account(&s.vault).is_none(),
+            "Vault ATA should be closed after refund"
+        );
+
+        assert!(
+            s.svm.get_account(&s.escrow).is_none(),
+            "Escrow state account should be closed after refund"
+        );
+
+        println!("test_make_and_refund passed");
     }
 }

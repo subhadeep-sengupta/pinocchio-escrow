@@ -27,6 +27,7 @@ pub fn process_instruction(
 
     match EscrowInstructions::try_from(discriminator)? {
         EscrowInstructions::Make => instructions::process_make_instruction(accounts, data)?,
+        EscrowInstructions::Refund => instructions::process_refund_instruction(accounts)?,
     }
 
     Ok(())
