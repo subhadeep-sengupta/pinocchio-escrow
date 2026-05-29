@@ -73,5 +73,6 @@ pub fn process_refund_instruction(accounts: &mut [AccountView]) -> ProgramResult
     maker.set_lamports(maker.lamports() + escrow_lamports);
     escrow_account.set_lamports(0);
 
+    escrow_account.close()?;
     Ok(())
 }
